@@ -4,12 +4,13 @@
 //
 // Dependencies:
 //   sudo apt-get update
-//   sudo apt-get install libgraphicsmagick++-dev libwebp-dev libcurl4-openssl-dev libjsoncpp-dev -y
+//   sudo apt-get install libgraphicsmagick++-dev libwebp-dev libcurl4-openssl-dev libjsoncpp-dev libsystemd-dev -y
 
 #ifdef CATS_PREVIEW
 #include "cats-preview.h"
 #else
 #include "led-matrix.h"
+#include <systemd/sd-daemon.h>
 #endif
 #include "graphics.h"  // For text rendering
 
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <string>
 #include <fstream>
@@ -642,6 +644,13 @@ static bool ShowRotatingPortraits(const PreRenderedFrames &first, const PreRende
   bool check_fact = true;
   time_t last_clock_minute = -1;
   int last_brightness = -1;
+  auto watchdog_at = DisplayClock::time_point::max();
+#ifndef CATS_PREVIEW
+  uint64_t watchdog_usec = 0;
+  const bool watchdog_enabled = sd_watchdog_enabled(0, &watchdog_usec) > 0;
+  const auto heartbeat_interval = std::chrono::microseconds(watchdog_usec / 2);
+  bool first_frame = true;
+#endif
 
   while (!interrupt_received) {
     const auto wall_now = WallClock::now();
@@ -700,7 +709,8 @@ static bool ShowRotatingPortraits(const PreRenderedFrames &first, const PreRende
       redraw_portrait = true;
     }
     if (redraw_portrait) DrawPortrait((*portrait)[frame_index], background);
-    if (redraw_portrait || redraw_ticker) {
+    // A static image must also complete a swap before its watchdog deadline.
+    if (redraw_portrait || redraw_ticker || tick >= watchdog_at) {
       offscreen->CopyFrom(*background);
       const int ticker_x = FACT_X - scroll_position;
       fact_strip.Draw(offscreen, ticker_x);
@@ -711,6 +721,18 @@ static bool ShowRotatingPortraits(const PreRenderedFrames &first, const PreRende
         fprintf(stderr, "Could not submit a display frame\n");
         return false;
       }
+#ifndef CATS_PREVIEW
+      const auto completed_at = DisplayClock::now();
+      if (first_frame || completed_at >= watchdog_at) {
+        const int result = sd_notify(0, first_frame ? "READY=1" : "WATCHDOG=1");
+        if (result < 0) {
+          fprintf(stderr, "Could not notify systemd after frame swap: %s\n", strerror(-result));
+          return false;
+        }
+        first_frame = false;
+        if (watchdog_enabled) watchdog_at = completed_at + heartbeat_interval;
+      }
+#endif
     }
 #ifdef CATS_PREVIEW
     const auto window_status = matrix->PollEvents();
@@ -722,7 +744,7 @@ static bool ShowRotatingPortraits(const PreRenderedFrames &first, const PreRende
     const auto next_minute = std::chrono::floor<std::chrono::minutes>(wall_now) +
                              std::chrono::minutes(1);
     const auto wall_delay = std::chrono::ceil<DisplayClock::duration>(next_minute - wall_now);
-    auto wake_at = std::min(rotate_at, tick + wall_delay);
+    auto wake_at = std::min({rotate_at, tick + wall_delay, watchdog_at});
     if (scroll) wake_at = std::min(wake_at, scroll_at);
     if (portrait->size() > 1) wake_at = std::min(wake_at, animate_at);
 #ifdef CATS_PREVIEW

@@ -52,7 +52,7 @@ cats.o : cats.cc
 	$(CXX) -I$(RGB_INCDIR) $(CXXFLAGS) -std=c++17 $(MAGICK_CXXFLAGS) -c -o $@ $<
 
 cats: cats.o $(RGB_LIBRARY)
-	$(CXX) $< -o $@ $(LDFLAGS) $(MAGICK_LDFLAGS) -lcurl -ljsoncpp
+	$(CXX) $< -o $@ $(LDFLAGS) $(MAGICK_LDFLAGS) -lcurl -ljsoncpp -lsystemd
 
 # Build the same cats application against an SDL window for desktop development.
 PREVIEW_DEPS ?= $(abspath .cats-preview-deps)
