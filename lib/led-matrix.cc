@@ -127,7 +127,7 @@ public:
       allow_busy_waiting_(allow_busy_waiting),
       running_(true),
       current_frame_(initial_frame), next_frame_(NULL),
-      requested_frame_multiple_(1) {
+      requested_frame_multiple_(1), vsync_sequence_(0) {
     pthread_cond_init(&frame_done_, NULL);
     pthread_cond_init(&input_change_, NULL);
     switch (pwm_dither_bits) {
@@ -182,6 +182,7 @@ public:
             current_frame_ = next_frame_;
             next_frame_ = NULL;
           }
+          ++vsync_sequence_;
           pthread_cond_signal(&frame_done_);
         }
       }
@@ -231,7 +232,11 @@ public:
     FrameCanvas *previous = current_frame_;
     next_frame_ = other;
     requested_frame_multiple_ = frame_fraction;
-    frame_sync_.WaitOn(&frame_done_);
+    // A spurious condition-variable wakeup does not confirm a refresh.
+    const unsigned before = vsync_sequence_;
+    while (vsync_sequence_ == before) {
+      frame_sync_.WaitOn(&frame_done_);
+    }
     return previous;
   }
 
@@ -265,6 +270,7 @@ private:
   FrameCanvas *current_frame_;
   FrameCanvas *next_frame_;
   unsigned requested_frame_multiple_;
+  unsigned vsync_sequence_;  // Protected by frame_sync_.
 };
 
 // Some defaults. See options-initialize.cc for the command line parsing.

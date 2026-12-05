@@ -78,7 +78,7 @@ uptime
 
 Stop the display before updating the checkout and build with one job to keep
 peak memory use down on the Zero W. Leave the service stopped until the updated
-binary and photos are in place.
+binary and photos are in place. The hardware build also needs `libsystemd-dev`.
 
 ```sh
 cd ~/rpi-rgb-led-matrix &&
@@ -116,9 +116,13 @@ With the driver's default privilege drop, the `daemon` user needs to be able
 to read the pictures and search their directories. The Pi build also reads
 its fonts from `/opt/cats-display/fonts`.
 
-Reload after changing a unit file, then start the service and check its log.
+Install the frame watchdog drop-in after updating the binary. The first completed
+frame signals readiness. If swaps later stop for 30 seconds, systemd restarts the
+service. See the [setup guide](./CATS_SETUP.md#4-verify-the-display) for verification.
 
 ```sh
+sudo install -D -m 0644 ~/rpi-rgb-led-matrix/examples-api-use/cats-display-watchdog.conf \
+  /etc/systemd/system/cats-display.service.d/60-frame-watchdog.conf
 sudo systemctl daemon-reload
 sudo systemctl start cats-display
 sudo journalctl -u cats-display -n 30 --no-pager

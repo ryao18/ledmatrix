@@ -35,7 +35,7 @@ Install the build dependencies on Raspberry Pi OS.
 ```sh
 sudo apt update
 sudo apt install build-essential ca-certificates git libgraphicsmagick++-dev \
-  libwebp-dev libcurl4-openssl-dev libjsoncpp-dev
+  libwebp-dev libcurl4-openssl-dev libjsoncpp-dev libsystemd-dev
 ```
 
 For a fresh checkout, run the following. If the repo is private, use a GitHub remote the Pi can authenticate to.
@@ -97,8 +97,7 @@ RestartSec=5s
 WantedBy=multi-user.target
 UNIT
 
-sudo systemctl daemon-reload
-sudo systemctl enable --now cats-display.service
+sudo systemctl enable cats-display.service
 ```
 
 ### Existing service
@@ -111,9 +110,16 @@ Update the two picture paths in `ExecStart` to use `ocean_portrait_blue_square.p
 sudo systemctl edit --full cats-display.service
 ```
 
-If the unit already points to the rebuilt or redeployed binary and both new portraits, skip the edit. Reload after changing a unit file, then start the service.
+If the unit already points to the rebuilt or redeployed binary and both new portraits, skip the edit. Keep its existing `Restart=always` or `Restart=on-failure` policy so systemd restarts it after a watchdog timeout.
+
+### Enable the frame watchdog and start the service
+
+For a fresh or existing service, install the drop-in after installing the rebuilt binary. It works alongside the panel’s existing hardware and image settings.
 
 ```sh
+cd ~/rpi-rgb-led-matrix
+sudo install -D -m 0644 examples-api-use/cats-display-watchdog.conf \
+  /etc/systemd/system/cats-display.service.d/60-frame-watchdog.conf
 sudo systemctl daemon-reload
 sudo systemctl start cats-display.service
 ```
@@ -122,11 +128,14 @@ sudo systemctl start cats-display.service
 
 ```sh
 systemctl status cats-display.service --no-pager
+systemctl show cats-display.service -p Type -p WatchdogUSec -p WatchdogTimestamp -p NRestarts
 sudo journalctl -u cats-display.service -n 30 --no-pager
 timedatectl
 ```
 
 Check that both portraits rotate, the clock and date match local time, and the fact appears once fetched or loaded from the cache. The display runs at 100% brightness from 8:00 a.m. and dims to 10% at 11:30 p.m. using the Pi’s local time. For a Pi in Pittsburgh, set the time zone with `sudo timedatectl set-timezone America/New_York` if needed.
+
+With the drop-in installed, startup completes after the first frame swap. Check that `WatchdogTimestamp` advances after 15 seconds. If swaps stop for 30 seconds while the service is running, systemd records a watchdog timeout and restarts it. A panel that loses power can still appear blank while swaps succeed.
 
 If the service reports missing images or fonts, check the paths from steps 2 and 3. If it reports a conflict with `snd_bcm2835`, turn off onboard audio with `dtparam=audio=off` in `/boot/firmware/config.txt` (`/boot/config.txt` before Bookworm) and reboot. For other GPIO and flicker issues, see the [matrix troubleshooting notes](./README.md#troubleshooting).
 
